@@ -31,7 +31,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     <div class="kpi-card accent-pass">
       <div class="kpi-top"><span class="kpi-label">1 · Backing &amp; Reserves</span>${L2.vbadge('cross_chain_verified')}</div>
       <div class="kpi-value text-pass">${L2.fmtPct(backingPct, 2)}</div>
-      <div class="kpi-sub">${L2.fmtBTC(reserveBtc, 2)} verified across 164 UTXOs vs. ${L2.fmtNum(supplyBtc, 2)} L-BTC (+${L2.fmtNum(gapBtc, 2)} BTC)</div>
+      <div class="kpi-sub">${L2.fmtBTC(reserveBtc, 2)} verified across ${L2.fmtNum(scorecard.highlights.custody_utxos)} UTXOs vs. ${L2.fmtNum(supplyBtc, 2)} L-BTC (+${L2.fmtNum(gapBtc, 2)} BTC)</div>
     </div>
     <div class="kpi-card accent-cool">
       <div class="kpi-top"><span class="kpi-label">2 · Custody &amp; Trust</span>${L2.vbadge('l2_chain_verified')}</div>
@@ -71,7 +71,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       reality: `Backed ≥100% for 98% of its 8-year history across 155,981 custody outputs. In Sep–Nov 2026, reserves dropped to ${L2.fmtPct(minBackingPct, 2)} (−3,982.22 BTC) for ${daysBelow.toFixed(2)} days before external inflows restored 100.15% backing.`,
       vclass: 'cross_chain_verified',
       link: 'reserve.html',
-      cta: 'Inspect Reserves & 164 UTXOs',
+      cta: `Inspect Reserves & ${L2.fmtNum(scorecard.highlights.custody_utxos)} UTXOs`,
     },
     {
       num: '02',
@@ -238,9 +238,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
     } else {
       lifeTitle.textContent = '2. Block Liveness Over 8 Years: 1-Minute Slot Fill %';
-      lifeSub.textContent = 'Share of expected 1-minute blocks produced per month across 4,149,999 blocks';
+      lifeSub.textContent = `Share of expected 1-minute blocks produced per month across ${L2.fmtNum(scorecard.highlights.liveness_cutoff_height)} blocks`;
       lifeTakeaway.innerHTML =
-        `<strong>Takeaway:</strong> Steady operational improvement from 86.1% at 2018 launch to 99.6% in 2024, punctuated by 5 multi-hour halts. <a href="federation.html">Deep dive &rarr;</a>`;
+        `<strong>Takeaway:</strong> Steady operational improvement from 86.1% at 2018 launch to 99.6% in 2024, punctuated by 5 multi-hour halts through Nov 17, 2026 (block 976,206). <a href="federation.html">Deep dive &rarr;</a>`;
       L2.createChart('chart-scorecard-life', {
         legend: { top: 0, textStyle: { color: L2.PALETTE.muted } },
         xAxis: { type: 'category', data: federation.liveness_monthly.map((r) => r.ym), axisLabel: { color: L2.PALETTE.muted } },

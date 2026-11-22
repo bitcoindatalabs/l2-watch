@@ -197,6 +197,9 @@ def build_scorecard(con: duckdb.DuckDBPyConnection, release: dict, validation: d
             "usdt_upper_bound": round(float(assets_summary[2]), 2),
             "liveness_missed_pct": round(100.0 * liveness_summary[1] / liveness_summary[2], 2),
             "liveness_cutoff_height": int(liveness_summary[3]),
+            "custody_utxos": int(con.execute(
+                f"SELECT custody_utxos FROM read_parquet('{L2_DATA}/liquid/reserve_by_block.parquet') WHERE height = "
+                f"{validation['l2']['liquid/liquidv1']['cutoff']['bitcoin_height']}").fetchone()[0]),
         },
         "mini_series": mini_series,
     }
