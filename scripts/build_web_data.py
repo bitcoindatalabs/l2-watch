@@ -22,10 +22,22 @@ from typing import Any
 
 import duckdb
 
+# Defaults; the weekly job (python/automation jobs/l2/liquid_weekly.py, bdl-079) passes --l2-data (its staged export),
+# --audit-dir (the same run's audit tables) and --out (a staging folder).
 L2_DATA = Path("/home/sorukumar/dev/github/l2-data")
 AUDIT_DIR = Path("/data/l2/liquid/data/audit")
 LN_DATA = Path("/home/sorukumar/dev/github/lightning-data/data")
 OUT_DIR = Path(__file__).resolve().parent.parent / "docs" / "data"
+
+# Citable releases (owner-cut tags with a Zenodo DOI). The site shows the live snapshot and the last citable release
+# side by side; add a row when the owner cuts a release.
+CITABLE_RELEASES = {
+    "v0.1.1": {"tag": "v2026.11.19", "doi": "10.5281/zenodo.24429493", "bitcoin_height": 976206,
+               "l2_height": 4148532, "bitcoin_date": "2026-11-17"},
+}
+CONCEPT_DOI = "10.5281/zenodo.24429492"
+# Hand-written narrative below was checked against the data at this block; claims that depend on the cutoff say so.
+NARRATIVE_ANCHOR = "as of Bitcoin block 976,206 (Nov 17, 2026)"
 
 SATS = 100_000_000
 
@@ -161,11 +173,14 @@ def build_scorecard(con: duckdb.DuckDBPyConnection, release: dict, validation: d
     return {
         "cutoff": validation["l2"]["liquid/liquidv1"]["cutoff"],
         "release": {
-            "version": release.get("release", "v0.1.1"),
-            "tag": release.get("tag", "v2026.11.19"),
-            "schema_version": release.get("schema_version", "1.1"),
-            "zenodo_doi": "10.5281/zenodo.24429493",
-            "zenodo_concept_doi": "10.5281/zenodo.24429492",
+            "version": release["release"],
+            "tag": release.get("tag"),
+            "based_on_release": release.get("based_on_release"),
+            "schema_version": release["schema_version"],
+            "zenodo_doi": PROV["citable"]["doi"],
+            "zenodo_concept_doi": CONCEPT_DOI,
+            "citable": PROV["citable"],
+            "history_change": release.get("history_change"),
             "github_url": "https://github.com/bitcoindatalabs/l2-data",
         },
         "validation_summary": validation["summary"],
@@ -468,32 +483,6 @@ def build_incidents(con: duckdb.DuckDBPyConnection) -> dict:
         """,
     )
 
-    sep_series = query_dicts(
-        con,
-        f"""
-        WITH sub AS (
-            SELECT height, time, liquid_height,
-                   reserve_sats, supply_sats, gap_sats, backing_ratio,
-                   lag(reserve_sats) OVER (ORDER BY height) AS prev_r,
-                   lag(supply_sats) OVER (ORDER BY height) AS prev_s,
-                   strftime(to_timestamp(time), '%Y-%m-%d') AS d,
-                   row_number() OVER (PARTITION BY strftime(to_timestamp(time), '%Y-%m-%d') ORDER BY height DESC) AS rn_day
-            FROM read_parquet('{L2_DATA}/liquid/reserve_by_block.parquet')
-            WHERE time >= 1787616000
-        )
-        SELECT height AS btc_height, time, liquid_height AS l2_height,
-               round(reserve_sats / 1e8, 4) AS reserve_btc,
-               round(supply_sats / 1e8, 4) AS supply_btc,
-               round(gap_sats / 1e8, 4) AS gap_btc,
-               round(backing_ratio * 100.0, 4) AS backing_pct
-        FROM sub
-        WHERE rn_day = 1
-           OR abs(coalesce(reserve_sats - prev_r, 0)) >= 100000000
-           OR height IN (964990, 965782, 965783, 965799, 965804, 965950, 966178, 973298, 973420, 973548, 974299, 974307, 976206)
-        ORDER BY height
-        """,
-    )
-
     sep_milestones = [
         {
             "date_utc": "2026-09-01 05:53 UTC",
@@ -539,7 +528,7 @@ def build_incidents(con: duckdb.DuckDBPyConnection) -> dict:
             "amount_btc": 3400.0,
             "txid": "a6d697a25266ce3c78774fd1d75f896b7af522ada209b0f6228ea497bc49a46d",
             "verification_class": "bitcoin_verified",
-            "detail": "99.94% value-traced to the 3,996.02 BTC outflow; 598.50 BTC remained at the same P2WPKH address unmoved through cutoff. Reserve shortfall narrowed to ~582 BTC.",
+            "detail": "99.94% value-traced to the 3,996.02 BTC outflow; 598.50 BTC remained at the same P2WPKH address, unmoved through Bitcoin block 976,206 (Nov 17, 2026). Reserve shortfall narrowed to ~582 BTC.",
         },
         {
             "date_utc": "2026-09-09 21:05 UTC",
@@ -549,7 +538,7 @@ def build_incidents(con: duckdb.DuckDBPyConnection) -> dict:
             "amount_btc": 4.0,
             "txid": "0334e46381b57503da634ee09aaf966c07e81bf0aa821339e1eb0d26f26c8a1f",
             "verification_class": "cross_chain_verified",
-            "detail": "Liquid resumes after 79.2 hours; 4.0 BTC deposited to federation program (99.93% traced to smaller Sep 6 outflows). Peg-out payouts remain halted.",
+            "detail": "Liquid resumes after 79.2 hours; 4.0 BTC deposited to federation program (99.93% traced to smaller Sep 6 outflows). Peg-out payouts stayed halted until Nov 4 (Bitcoin block 974,548).",
         },
         {
             "date_utc": "2026-10-27 to 2026-11-02",
@@ -567,9 +556,44 @@ def build_incidents(con: duckdb.DuckDBPyConnection) -> dict:
             "amount_btc": -0.001,
             "txid": "ee3ea9bfcf8e0ccd39af6ace8d5615689e199fbb042fcce1eb216d845619f186",
             "verification_class": "cross_chain_verified",
-            "detail": "First federation Bitcoin peg-out payout since Sep 6 (59 days without payout; 53.9 days wait for the pending Sep 11 request). No custody key rotation occurred.",
+            "detail": "First federation Bitcoin peg-out payout since Sep 6 (59 days without payout; 53.9 days wait for the pending Sep 11 request). No custody key rotation occurred between Sep 6 and this payout.",
         },
     ]
+
+    # rows the case-study chart must show: every milestone, incident boundary, unexplained outflow and the cutoff
+    # (plus, in the query, each day's last block and every reserve move of 1 BTC or more)
+    anchor_heights = {m["btc_height"] for m in sep_milestones}
+    anchor_heights |= {int(h) for (h,) in con.execute(f"""
+        SELECT unnest([start_btc_height, end_btc_height]) FROM read_parquet('{L2_DATA}/common/incidents.parquet')
+        UNION SELECT btc_height FROM read_parquet('{L2_DATA}/liquid/unexplained_outflows.parquet')
+        UNION SELECT max(height) FROM read_parquet('{L2_DATA}/liquid/reserve_by_block.parquet')""").fetchall()
+        if h is not None and h >= 964000}
+
+    sep_series = query_dicts(
+        con,
+        f"""
+        WITH sub AS (
+            SELECT height, time, liquid_height,
+                   reserve_sats, supply_sats, gap_sats, backing_ratio,
+                   lag(reserve_sats) OVER (ORDER BY height) AS prev_r,
+                   lag(supply_sats) OVER (ORDER BY height) AS prev_s,
+                   strftime(to_timestamp(time), '%Y-%m-%d') AS d,
+                   row_number() OVER (PARTITION BY strftime(to_timestamp(time), '%Y-%m-%d') ORDER BY height DESC) AS rn_day
+            FROM read_parquet('{L2_DATA}/liquid/reserve_by_block.parquet')
+            WHERE time >= 1787616000
+        )
+        SELECT height AS btc_height, time, liquid_height AS l2_height,
+               round(reserve_sats / 1e8, 4) AS reserve_btc,
+               round(supply_sats / 1e8, 4) AS supply_btc,
+               round(gap_sats / 1e8, 4) AS gap_btc,
+               round(backing_ratio * 100.0, 4) AS backing_pct
+        FROM sub
+        WHERE rn_day = 1
+           OR abs(coalesce(reserve_sats - prev_r, 0)) >= 100000000
+           OR height IN ({", ".join(str(h) for h in sorted(anchor_heights))})
+        ORDER BY height
+        """,
+    )
 
     return {
         "incidents": incidents,
@@ -1001,16 +1025,17 @@ def build_compare(con: duckdb.DuckDBPyConnection, scorecard: dict) -> dict:
                 "name": "Liquid Network",
                 "category": "Federated Sidechain",
                 "status": "audited",
-                "source": "l2-data v0.1.1 (Zenodo 10.5281/zenodo.24429493)",
+                "source": f"l2-data {PROV['live_label']}; last citable release {PROV['citable_label']}",
                 "cutoff": f"Bitcoin {scorecard['cutoff']['bitcoin_height']:,} · Liquid {scorecard['cutoff']['l2_height']:,}",
                 "btc_locked": round(bm["reserve_sats"]["value"] / SATS, 2),
                 "btc_locked_label": "Verified Federation Reserve",
-                "custody_model": "11-of-15 multisig + 2-of-3 emergency (8,064-block CSV)",
-                "exit_model": "Federation-authorized peg-out (PAK list, 33 entries)",
-                "exit_p50": "6.4 hr post-Nov 2 (28 min pre-Sep 6)",
+                "custody_model": f"11-of-15 multisig + 2-of-3 emergency (8,064-block CSV, {NARRATIVE_ANCHOR})",
+                "exit_model": f"Federation-authorized peg-out (PAK list, 33 entries, {NARRATIVE_ANCHOR})",
+                "exit_p50": f"6.4 hr post-Nov 2 (28 min pre-Sep 6), {NARRATIVE_ANCHOR}",
                 "unilateral_exit": "No (requires 11-of-15 federation signers + PAK)",
-                "privacy_model": "Confidential Transactions (94.0% fully blinded, 84.5% proof bytes)",
-                "liveness_metric": f"{100 - scorecard['highlights']['liveness_missed_pct']:.2f}% 1-min slots filled (longest halt: 79.2h)",
+                "privacy_model": f"Confidential Transactions (94.0% fully blinded, 84.5% proof bytes, {NARRATIVE_ANCHOR})",
+                "liveness_metric": f"{100 - scorecard['highlights']['liveness_missed_pct']:.2f}% 1-min slots filled (longest halt: "
+                                   f"{con.execute(f"SELECT max(gap_s) FROM read_parquet('{L2_DATA}/liquid/block_gaps.parquet')").fetchone()[0] / 3600:.1f}h)",
                 "assets_support": f"{scorecard['highlights']['total_assets']:,} assets · up to {scorecard['highlights']['usdt_upper_bound']/1e6:.2f}M USDt",
                 "verification_class": "cross_chain_verified",
                 "dashboard_url": "index.html",
@@ -1084,11 +1109,40 @@ def build_compare(con: duckdb.DuckDBPyConnection, scorecard: dict) -> dict:
     }
 
 
-def main() -> int:
+PROV: dict = {}
+
+
+def provenance(release: dict, validation: dict) -> dict:
+    """The live snapshot and the last citable release, as separate fields (CRITIQUE §5.4)."""
+    cut = validation["l2"]["liquid/liquidv1"]["cutoff"]
+    rolling = release["release"] == "rolling"
+    name = release.get("based_on_release") if rolling else release["release"]
+    if name not in CITABLE_RELEASES:
+        raise SystemExit(f"release {name!r} is not in CITABLE_RELEASES: add its tag, DOI and cutoff")
+    cit = {"release": name, **CITABLE_RELEASES[name]}
+    live = {"release": release["release"], "tag": release.get("tag"), "snapshot_date": cut["bitcoin_time_utc"][:10],
+            "bitcoin_height": cut["bitcoin_height"], "l2_height": cut["l2_height"]}
+    live_label = (f"live snapshot {live['snapshot_date']} (Bitcoin {cut['bitcoin_height']:,} / Liquid {cut['l2_height']:,})"
+                  if rolling else f"{release['release']} ({release.get('tag')})")
+    return {"live": live, "citable": cit, "live_label": live_label,
+            "citable_label": f"{name} (DOI {cit['doi']}), cutoff Bitcoin {cit['bitcoin_height']:,}"}
+
+
+def main(argv=None) -> int:
+    global L2_DATA, AUDIT_DIR, LN_DATA, OUT_DIR
+    import argparse
+    ap = argparse.ArgumentParser(description="Build l2-watch's JSON bundles from l2-data and the audit tables")
+    ap.add_argument("--l2-data", type=Path, default=L2_DATA)
+    ap.add_argument("--audit-dir", type=Path, default=AUDIT_DIR)
+    ap.add_argument("--ln-data", type=Path, default=LN_DATA)
+    ap.add_argument("--out", type=Path, default=OUT_DIR)
+    a = ap.parse_args(argv)
+    L2_DATA, AUDIT_DIR, LN_DATA, OUT_DIR = a.l2_data, a.audit_dir, a.ln_data, a.out
     verified_audit = verify_audit_manifests()
     release = json.loads((L2_DATA / "metadata" / "release.json").read_text())
     validation = json.loads((L2_DATA / "metadata" / "validation.json").read_text())
     assert validation.get("ok") is True, "l2-data validation.json is not ok!"
+    PROV.update(provenance(release, validation))
 
     con = duckdb.connect()
     files_written = []
@@ -1122,11 +1176,14 @@ def main() -> int:
 
     manifest = {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "l2_data_release": release.get("release", "v0.1.1"),
-        "l2_data_tag": release.get("tag", "v2026.11.19"),
-        "schema_version": release.get("schema_version", "1.1"),
-        "zenodo_doi": "10.5281/zenodo.24429493",
-        "zenodo_concept_doi": "10.5281/zenodo.24429492",
+        "l2_data_release": release["release"],
+        "l2_data_tag": release.get("tag"),
+        "schema_version": release["schema_version"],
+        "live": PROV["live"],
+        "citable": PROV["citable"],
+        "zenodo_doi": PROV["citable"]["doi"],
+        "zenodo_concept_doi": CONCEPT_DOI,
+        "history_change": (release.get("history_change") or {}).get("reason"),
         "cutoff": validation["l2"]["liquid/liquidv1"]["cutoff"],
         "liveness_cutoff_height": federation["summary"]["liveness_cutoff_height"],
         "validation_summary": validation["summary"],
@@ -1135,15 +1192,18 @@ def main() -> int:
     }
     write_json("manifest.json", manifest)
 
+    # structural checks (the values move every week; CRITIQUE §5.4)
     bm = scorecard["by_metric"]
-    assert int(bm["reserve_sats"]["value"]) == 425877974077
-    assert int(bm["supply_sats"]["value"]) == 425231908482
-    assert reserves["unspent_summary"]["total_sats"] == 425877974077
-    assert validation["summary"]["pass"] == 78 and validation["summary"]["fail"] == 0
-    assert abs(scorecard["highlights"]["usdt_upper_bound"] - 97561100.0) < 0.01
+    vs = validation["summary"]
+    assert vs["fail"] == 0 and vs["pass"] > 0, f"validation summary {vs}"
+    assert int(reserves["unspent_summary"]["total_sats"]) == int(bm["reserve_sats"]["value"]), "custody total != reserve"
+    assert int(bm["supply_sats"]["value"]) > 0, "no L-BTC supply"
+    assert scorecard["highlights"]["usdt_upper_bound"] > 0, "usdt_upper_bound"
+    assert PROV["live"]["bitcoin_height"] >= PROV["citable"]["bitcoin_height"], "cutoff below the citable release's"
 
     total_kb = sum(f["bytes"] for f in files_written) / 1024
-    print(f"OK: Exported {len(files_written)} JSON bundles ({total_kb:.1f} KB total) with 78/78 invariants verified.")
+    print(f"OK: Exported {len(files_written)} JSON bundles ({total_kb:.1f} KB total); invariants "
+          f"{vs['pass']}/{vs['pass'] + vs['fail']}; {PROV['live_label']}; citable {PROV['citable_label']}.")
     for f in files_written:
         print(f"  {f['path']:32s} {f['bytes']/1024:7.1f} KB")
     return 0

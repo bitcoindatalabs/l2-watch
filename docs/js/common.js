@@ -112,14 +112,26 @@ window.L2Watch = (() => {
       const cutoffDate = (m.cutoff.bitcoin_time_utc || '').slice(0, 10);
       const pass = m.validation_summary.pass;
       const fail = m.validation_summary.fail;
+      // live snapshot and last citable release are separate fields (bdl-079): the site rolls forward weekly, while
+      // papers and comments cite a tagged release with a DOI
+      const live = m.live || {};
+      const cit = m.citable || {};
+      const liveLabel = live.release === 'rolling'
+        ? `Live snapshot <strong>${esc(live.snapshot_date || cutoffDate)}</strong> (Bitcoin ${btcH} / Liquid ${l2H})`
+        : `Release <strong>${esc(m.l2_data_release)}</strong>: Bitcoin ${btcH} / Liquid ${l2H} (${esc(cutoffDate)} UTC)`;
+      const citLabel = cit.release
+        ? `Last citable release <strong>${esc(cit.release)}</strong> (DOI ${esc(cit.doi)}), cutoff ${fmtNum(cit.bitcoin_height)}`
+        : '';
+      const restated = m.history_change ? `<span class="provenance-item">Restated: ${esc(m.history_change)}</span>` : '';
       el.innerHTML = `
         <div class="provenance-left">
           <span class="provenance-item"><span class="status-dot" aria-hidden="true"></span><strong>${pass}/${pass + fail} invariants pass</strong></span>
-          <span class="provenance-item">Cutoff: <strong>BTC ${btcH}</strong> · <strong>Liquid ${l2H}</strong> (${esc(cutoffDate)} UTC)</span>
-          <span class="provenance-item">Dataset: <strong>l2-data ${esc(m.l2_data_release)}</strong></span>
+          <span class="provenance-item" data-prov="live">${liveLabel}</span>
+          <span class="provenance-item" data-prov="citable">${citLabel}</span>
+          ${restated}
         </div>
         <div class="provenance-links">
-          <a href="https://doi.org/${esc(m.zenodo_doi)}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-book-bookmark"></i> DOI: ${esc(m.zenodo_doi)}</a>
+          <a href="https://doi.org/${esc(cit.doi || m.zenodo_doi)}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-book-bookmark"></i> Cite: ${esc(cit.release || '')} DOI ${esc(cit.doi || m.zenodo_doi)}</a>
           <a href="https://github.com/bitcoindatalabs/l2-data" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github"></i> Raw Parquet</a>
           <a href="methods.html"><i class="fa-solid fa-shield-halved"></i> Methods</a>
         </div>
